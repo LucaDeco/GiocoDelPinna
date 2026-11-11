@@ -65,7 +65,7 @@ public class MainActivity extends ComponentActivity {
       ScrollView scroller = new ScrollView(this);
       LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(18),dp(24),dp(18),dp(36));
       box.setBackgroundColor(Color.rgb(244,247,250)); scroller.addView(box); setContentView(scroller);
-      TextView title = new TextView(this); title.setText("Rubrica commerciale · V5");title.setTextSize(25);title.setTypeface(null,Typeface.BOLD);title.setTextColor(Color.rgb(20,47,67));box.addView(title);
+      TextView title = new TextView(this); title.setText("Rubrica commerciale · V5.1");title.setTextSize(25);title.setTypeface(null,Typeface.BOLD);title.setTextColor(Color.rgb(20,47,67));box.addView(title);
       TextView desc = new TextView(this);desc.setText("Scansiona un biglietto oppure inserisci un'azienda manualmente. Solo la ragione sociale è obbligatoria.");desc.setTextSize(14);desc.setPadding(0,dp(8),0,dp(14));box.addView(desc);
       Button camera = button(box,"📷  Scansiona biglietto");camera.setOnClickListener(v -> openCamera());
       Button gallery = button(box,"Scegli una foto esistente");gallery.setOnClickListener(v -> pickPhoto.launch("image/*"));
@@ -80,6 +80,13 @@ public class MainActivity extends ComponentActivity {
       notes = field(box,"Note commerciali (facoltative)",InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE); notes.setMinLines(2);
       Button save = button(box,"✓  Salva contatto per CRM");save.setOnClickListener(v -> saveCsv());
       status=new TextView(this);status.setTextSize(13);status.setPadding(0,dp(16),0,0);box.addView(status);
+      TextView credits = new TextView(this);
+      credits.setText("Developed by Luca De Corinti");
+      credits.setTextSize(12);
+      credits.setTextColor(Color.rgb(91, 108, 120));
+      credits.setGravity(Gravity.CENTER);
+      credits.setPadding(0, dp(24), 0, dp(12));
+      box.addView(credits);
       setStatus("I dati OCR rimangono sul telefono. Conferma o correggi i campi prima di esportare.");
   }
   private int dp(int n) { return (int)(getResources().getDisplayMetrics().density*n); }
@@ -133,9 +140,52 @@ public class MainActivity extends ComponentActivity {
               company.setText(line); break;
           }
       }
-      // Nomi e ruoli rimangono vuoti: il solo OCR non li distingue affidabilmente.
-      setStatus("Testo riconosciuto ("+lines.size()+" righe). Controlla i campi: nome e ruolo non vengono indovinati. Se manca l'azienda, inseriscila manualmente.\n\nTESTO LETTO:\n"+all);
+      // Prova a riconoscere i nomi, senza inserire congetture a bassa affidabilita'.
+      NameMatch nm = guessPerson(lines, s(company));
+      String nameFeedback;
+      if(!nm.name.isEmpty() && nm.score >= 5 && s(person).isEmpty()) {
+          person.setText(nm.name);
+          nameFeedback = "Referente proposto: " + nm.name + " (verifica prima di salvare).";
+      } else if(!nm.name.isEmpty()) {
+          nameFeedback = "Possibile referente: " + nm.name + ". Inseriscilo manualmente se corretto.";
+      } else {
+          nameFeedback = "Referente non individuato: puoi inserirlo manualmente o lasciarlo vuoto.";
+      }
+      setStatus("Testo riconosciuto ("+lines.size()+" righe). " + nameFeedback + " Controlla tutti i campi.\n\nTESTO LETTO:\n"+all);
   }
+
+  private static class NameMatch {
+      final String name;
+      final int score;
+      NameMatch(String name, int score) { this.name = name; this.score = score; }
+  }
+  private NameMatch guessPerson(List<String> lines, String detectedCompany) {
+      NameMatch best = new NameMatch("", -100);
+      for(int i=0; i<lines.size(); i++) {
+          String original=lines.get(i).trim();
+          String candidate=original.replaceFirst("(?iu)^(dott\\.?ssa?|dr\\.?|ing\\.?|arch\\.?|sig\\.?ra?|avv\\.?|geom\\.?|prof\\.?)\\s+", "").trim();
+          if(!candidate.matches("(?U)[\\p{L}][\\p{L}'’-]*(?:\\s+[\\p{L}][\\p{L}'’-]*){1,2}")) continue;
+          String lower=candidate.toLowerCase(Locale.ITALIAN);
+          if(!detectedCompany.isEmpty() && (lower.equals(detectedCompany.toLowerCase(Locale.ITALIAN)) || detectedCompany.toLowerCase(Locale.ITALIAN).contains(lower))) continue;
+          if(Pattern.compile("(?iu)\\b(srl|spa|snc|sas|societ[aà]|gruppo|group|azienda|industria|industries|officine|ambiente|ecologia|servizi|trasporti|commerciale|responsabile|direttore|ufficio|marketing|vendite|sales|amministrazione|produzione|quality|manager|presidente|consulente|tecnico|tecnologie|italia|italy|engineering|via|viale|piazza|corso|telefono|cellulare|email|contatti|studio|divisione)\\b").matcher(lower).find()) continue;
+          int score=0;
+          if(i <= 4) score+=2;
+          if(i <= 1) score++;
+          if(!candidate.equals(original)) score+=5; // Dott./Ing. ecc. sono indizi forti
+          if(candidate.matches("(?U)(?:[\\p{Lu}][\\p{Ll}'’-]+)(?:\\s+[\\p{Lu}][\\p{Ll}'’-]+){1,2}")) score+=2;
+          if(i+1 < lines.size() && isRoleLine(lines.get(i+1))) score+=4;
+          if(i>0 && isRoleLine(lines.get(i-1))) score+=3;
+          if(i+1 < lines.size() && lines.get(i+1).contains("@")) score+=1;
+          if(i>0 && lines.get(i-1).contains("@")) score+=1;
+          if(i<lines.size()-1 && lines.get(i+1).matches("(?i).*\\b(?:tel|cell|mobile)\\b.*"))score+=1;
+          if(score>best.score) best=new NameMatch(candidate,score);
+      }
+      return best;
+  }
+  private boolean isRoleLine(String line) {
+      return Pattern.compile("(?iu)\\b(responsabile|direttore|titolare|amministratore|commerciale|sales|manager|ufficio|acquisti|purchasing|ceo|cfo|coo|tecnico|engineering|area manager|business development|presidente|consulente|agente)\\b").matcher(line).find();
+  }
+
   private String find(String content,String regex) { return find(content,regex,0); }
   private String find(String content,String regex,int group) {
       Matcher m=Pattern.compile(regex).matcher(content);
@@ -150,7 +200,7 @@ public class MainActivity extends ComponentActivity {
           email.setError("Controlla l'indirizzo email");email.requestFocus();return;
       }
       String now=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).format(new Date());
-      String[] vals={now,org,s(person),s(role),mail,s(phone),s(notes),s(website),"Android ML Kit V5"};
+      String[] vals={now,org,s(person),s(role),mail,s(phone),s(notes),s(website),"Android ML Kit V5.1"};
       StringBuilder content=new StringBuilder("created_at;company;person;role;email;phone;notes;website;source\r\n");
       for(int i=0;i<vals.length;i++) {if(i>0)content.append(';');content.append(csv(vals[i]));}content.append("\r\n");
       pendingCsv=("\uFEFF"+content).getBytes(StandardCharsets.UTF_8);
