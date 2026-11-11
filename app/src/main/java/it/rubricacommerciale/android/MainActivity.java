@@ -1,6 +1,9 @@
 package it.rubricacommerciale.android;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -27,6 +30,10 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.HashSet;
+import java.util.Set;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -41,7 +48,13 @@ public class MainActivity extends ComponentActivity {
   private TextView status;
   private ImageView photoPreview;
   private Uri currentPhoto;
-  private byte[] pendingCsv;
+  private JSONArray archive = new JSONArray();
+  private TextView archiveCount;
+  private Button confirmShare;
+  private final Set<String> pendingShareIds = new HashSet<>();
+  private String editingId = null;
+  private static final String STORAGE = "rubrica_v53_local";
+  private static final String KEY = "contacts";
   private final ActivityResultLauncher<Uri> takePicture = registerForActivityResult(new ActivityResultContracts.TakePicture(), ok -> {
       if(Boolean.TRUE.equals(ok) && currentPhoto != null) readPhoto(currentPhoto);
       else setStatus("Fotografia annullata.");
@@ -49,24 +62,27 @@ public class MainActivity extends ComponentActivity {
   private final ActivityResultLauncher<String> pickPhoto = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
       if(uri != null) { currentPhoto = uri; readPhoto(uri); }
   });
-  private final ActivityResultLauncher<Intent> exportFile = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-      if(result.getResultCode() == Activity.RESULT_OK && result.getData()!=null && result.getData().getData()!=null && pendingCsv!=null) {
-          try(OutputStream out = getContentResolver().openOutputStream(result.getData().getData())) {
-              if(out==null) throw new IllegalStateException("File non scrivibile");
-              out.write(pendingCsv); out.flush();
-              setStatus("CSV salvato. Importalo nel CRM con la macro Excel.");
-              Toast.makeText(this,"Contatto esportato",Toast.LENGTH_LONG).show();
-          } catch(Exception e) { setStatus("Errore nel salvataggio: " + e.getMessage()); }
-      }
-  });
 
   @Override public void onCreate(Bundle state) {
       super.onCreate(state);
       ScrollView scroller = new ScrollView(this);
       LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(18),dp(24),dp(18),dp(36));
       box.setBackgroundColor(Color.rgb(244,247,250)); scroller.addView(box); setContentView(scroller);
-      TextView title = new TextView(this); title.setText("Rubrica commerciale · V5.2");title.setTextSize(25);title.setTypeface(null,Typeface.BOLD);title.setTextColor(Color.rgb(20,47,67));box.addView(title);
+      TextView title = new TextView(this); title.setText("Rubrica commerciale · V5.3");title.setTextSize(25);title.setTypeface(null,Typeface.BOLD);title.setTextColor(Color.rgb(20,47,67));box.addView(title);
       TextView desc = new TextView(this);desc.setText("Scansiona un biglietto oppure inserisci un'azienda manualmente. Solo la ragione sociale è obbligatoria.");desc.setTextSize(14);desc.setPadding(0,dp(8),0,dp(14));box.addView(desc);
+      archive = loadArchive();
+      archiveCount = new TextView(this);
+      archiveCount.setTextSize(15);
+      archiveCount.setPadding(0,dp(6),0,dp(8));
+      box.addView(archiveCount);
+      Button list = button(box,"📋  Contatti salvati (modifica / elimina)");
+      list.setOnClickListener(v -> showArchive());
+      Button share = button(box,"↗  Esporta e condividi i nuovi contatti");
+      share.setOnClickListener(v -> shareBatch());
+      confirmShare=button(box,"✓  Conferma caricamento su OneDrive");
+      confirmShare.setOnClickListener(v -> confirmExport());
+      confirmShare.setVisibility(View.GONE);
+      updateCount();
       Button camera = button(box,"📷  Scansiona biglietto");camera.setOnClickListener(v -> openCamera());
       Button gallery = button(box,"Scegli una foto esistente");gallery.setOnClickListener(v -> pickPhoto.launch("image/*"));
       Button manual = button(box,"Nuovo contatto manuale (pulisci campi)");manual.setOnClickListener(v -> clear());
@@ -78,7 +94,7 @@ public class MainActivity extends ComponentActivity {
       phone = field(box,"Telefono (facoltativo)",InputType.TYPE_CLASS_PHONE);
       website = field(box,"Sito web (facoltativo)",InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
       notes = field(box,"Note commerciali (facoltative)",InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE); notes.setMinLines(2);
-      Button save = button(box,"✓  Salva contatto per CRM");save.setOnClickListener(v -> saveCsv());
+      Button save = button(box,"✓  Salva contatto per CRM");save.setOnClickListener(v -> saveLocal());
       status=new TextView(this);status.setTextSize(13);status.setPadding(0,dp(16),0,0);box.addView(status);
       TextView credits = new TextView(this);
       credits.setText("Developed by Luca De Corinti");
@@ -100,7 +116,7 @@ public class MainActivity extends ComponentActivity {
   private void setStatus(String s) { if(status!=null) status.setText(s); }
   private void clear() {
       for(EditText e : new EditText[]{company,person,role,email,phone,website,notes})e.setText("");
-      currentPhoto=null;photoPreview.setImageDrawable(null);setStatus("Inserimento manuale: basta compilare Ragione sociale. Email info@ e altri campi sono facoltativi.");
+      editingId=null;currentPhoto=null;photoPreview.setImageDrawable(null);setStatus("Inserimento manuale: basta compilare Ragione sociale. Email info@ e altri campi sono facoltativi.");
   }
   private void openCamera() {
       try {
@@ -224,20 +240,140 @@ public class MainActivity extends ComponentActivity {
   }
   private String s(EditText e) {return e.getText().toString().trim();}
   private String csv(String x) {return "\""+x.replace("\r"," ").replace("\n"," ").replace("\"","\"\"")+"\"";}
-  private void saveCsv() {
-      String org=s(company);if(org.isEmpty()) {company.setError("La ragione sociale è obbligatoria");company.requestFocus();return;}
+  // Archivio locale: non dipende dalla rete o da OneDrive.
+  private JSONArray loadArchive() {
+      try { return new JSONArray(getSharedPreferences(STORAGE,MODE_PRIVATE).getString(KEY,"[]")); }
+      catch(Exception ex) { android.util.Log.e("RubricaCommerciale","Errore archivio",ex);return new JSONArray(); }
+  }
+  private void persist() {
+      boolean ok=getSharedPreferences(STORAGE,MODE_PRIVATE).edit().putString(KEY,archive.toString()).commit();
+      if(!ok) throw new IllegalStateException("Salvataggio locale non riuscito");
+      updateCount();
+  }
+  private void updateCount() {
+      if(archiveCount==null)return;
+      int fresh=0;
+      for(int i=0;i<archive.length();i++)if(!archive.optJSONObject(i).optBoolean("exported",false))fresh++;
+      archiveCount.setText("Archivio: "+archive.length()+" contatti • "+fresh+" da esportare");
+  }
+  private boolean validForm() {
+      if(s(company).isEmpty()){company.setError("La ragione sociale è obbligatoria");company.requestFocus();return false;}
       String mail=s(email);
       if(!mail.isEmpty()&&!Pattern.matches("(?i)^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$",mail)) {
-          email.setError("Controlla l'indirizzo email");email.requestFocus();return;
+          email.setError("Controlla l'indirizzo email");email.requestFocus();return false;
       }
-      String now=new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).format(new Date());
-      String[] vals={now,org,s(person),s(role),mail,s(phone),s(notes),s(website),"Android ML Kit V5.2"};
-      StringBuilder content=new StringBuilder("created_at;company;person;role;email;phone;notes;website;source\r\n");
-      for(int i=0;i<vals.length;i++) {if(i>0)content.append(';');content.append(csv(vals[i]));}content.append("\r\n");
-      pendingCsv=("\uFEFF"+content).getBytes(StandardCharsets.UTF_8);
-      Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);
-      intent.setType("text/csv");
-      intent.putExtra(Intent.EXTRA_TITLE,"CRM_CONTATTO_"+new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(new Date())+".csv");
-      exportFile.launch(intent);
+      return true;
+  }
+  private JSONObject collect() throws Exception {
+      JSONObject obj=new JSONObject();
+      obj.put("id",editingId==null?java.util.UUID.randomUUID().toString():editingId);
+      obj.put("created_at", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX",Locale.US).format(new Date()));
+      obj.put("company",s(company));obj.put("person",s(person));obj.put("role",s(role));
+      obj.put("email",s(email));obj.put("phone",s(phone));obj.put("notes",s(notes));
+      obj.put("website",s(website));obj.put("source","Android ML Kit V5.3");obj.put("exported",false);
+      return obj;
+  }
+  private void saveLocal() {
+      if(!validForm())return;
+      try {
+          JSONObject item=collect();
+          int old=findIndex(item.optString("id"));
+          if(old>=0) {
+              // Se un contatto già esportato viene modificato, viene nuovamente proposto all'importazione.
+              item.put("created_at",archive.getJSONObject(old).optString("created_at",item.optString("created_at")));
+              archive.put(old,item);
+          } else archive.put(item);
+          persist();clear();setStatus("Contatto conservato sul telefono. Puoi scansionarne un altro oppure esportare tutti insieme.");
+          Toast.makeText(this,"Contatto salvato nell'archivio",Toast.LENGTH_SHORT).show();
+      } catch(Exception ex) { setStatus("Salvataggio non riuscito: "+ex.getMessage()); }
+  }
+  private int findIndex(String id) {
+      for(int i=0;i<archive.length();i++)if(id.equals(archive.optJSONObject(i).optString("id")))return i;
+      return -1;
+  }
+  private void showArchive() {
+      if(archive.length()==0){setStatus("Non hai ancora salvato contatti.");return;}
+      String[] labels=new String[archive.length()];
+      for(int i=0;i<archive.length();i++) {
+          JSONObject obj=archive.optJSONObject(i);
+          labels[i]=obj.optString("company")+"  ·  "+(obj.optBoolean("exported",false)?"Esportato":"Da esportare")+"\n"+obj.optString("person")+" "+obj.optString("email");
+      }
+      new AlertDialog.Builder(this).setTitle("Contatti salvati").setItems(labels,(d,which)->{
+          JSONObject obj=archive.optJSONObject(which);
+          new AlertDialog.Builder(this).setTitle(obj.optString("company"))
+            .setItems(new String[]{"Modifica contatto","Elimina contatto"},(dialog,choice)->{
+                if(choice==0)editItem(obj);
+                else new AlertDialog.Builder(this).setTitle("Eliminare questo contatto?")
+                  .setMessage("La cancellazione dall'archivio del telefono non può essere annullata.")
+                  .setNegativeButton("Annulla",null)
+                  .setPositiveButton("Elimina",(a,b)->deleteItem(obj.optString("id"))).show();
+            }).show();
+      }).setNegativeButton("Chiudi",null).show();
+  }
+  private void editItem(JSONObject obj) {
+      editingId=obj.optString("id");
+      company.setText(obj.optString("company"));person.setText(obj.optString("person"));
+      role.setText(obj.optString("role"));email.setText(obj.optString("email"));
+      phone.setText(obj.optString("phone"));notes.setText(obj.optString("notes"));
+      website.setText(obj.optString("website"));
+      setStatus("Stai modificando un contatto. Premi 'Salva contatto per CRM' per registrare le modifiche.");
+      company.requestFocus();
+  }
+  private void deleteItem(String id) {
+      JSONArray remaining=new JSONArray();
+      for(int i=0;i<archive.length();i++) {
+          JSONObject obj=archive.optJSONObject(i);
+          if(!id.equals(obj.optString("id")))remaining.put(obj);
+      }
+      try {archive=remaining;persist();if(id.equals(editingId))clear();setStatus("Contatto eliminato.");}
+      catch(Exception ex){setStatus("Errore eliminazione: "+ex.getMessage());}
+  }
+  private void shareBatch() {
+      try {
+          StringBuilder content=new StringBuilder("created_at;company;person;role;email;phone;notes;website;source\r\n");
+          Set<String> ids=new HashSet<>();
+          String[] cols={"created_at","company","person","role","email","phone","notes","website","source"};
+          for(int i=0;i<archive.length();i++) {
+              JSONObject obj=archive.optJSONObject(i);
+              if(obj.optBoolean("exported",false))continue;
+              for(int c=0;c<cols.length;c++){
+                  if(c>0)content.append(';');
+                  content.append(csv(obj.optString(cols[c],"")));
+              }
+              content.append("\r\n");ids.add(obj.optString("id"));
+          }
+          if(ids.isEmpty()){setStatus("Non ci sono nuovi contatti da esportare.");return;}
+          String name="CRM_CONTATTO_"+new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(new Date())+".csv";
+          File dir=new File(getCacheDir(),"exports");
+          if(!dir.exists()&&!dir.mkdirs())throw new Exception("Impossibile creare la cartella temporanea");
+          File file=new File(dir,name);
+          try(FileOutputStream out=new FileOutputStream(file)){out.write(("\uFEFF"+content).getBytes(StandardCharsets.UTF_8));}
+          Uri uri=FileProvider.getUriForFile(this,getPackageName()+".fileprovider",file);
+          Intent send=new Intent(Intent.ACTION_SEND);
+          send.setType("text/csv");send.putExtra(Intent.EXTRA_STREAM,uri);
+          send.setClipData(ClipData.newUri(getContentResolver(),name,uri));
+          send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          pendingShareIds.clear();pendingShareIds.addAll(ids);
+          confirmShare.setVisibility(View.VISIBLE);
+          startActivity(Intent.createChooser(send,"Condividi CSV con OneDrive aziendale"));
+          setStatus("File con "+ids.size()+" contatti pronto. Seleziona OneDrive aziendale e la cartella CRM_CONTATTI_ANDROID. Poi torna nell'app e conferma solo dopo aver verificato il caricamento.");
+      }catch(Exception ex){setStatus("Esportazione non riuscita: "+ex.getMessage());}
+  }
+  private void confirmExport() {
+      if(pendingShareIds.isEmpty()){confirmShare.setVisibility(View.GONE);return;}
+      new AlertDialog.Builder(this).setTitle("File caricato correttamente?")
+        .setMessage("Conferma solo se hai completato il caricamento su OneDrive. I contatti resteranno comunque nell'archivio del telefono.")
+        .setNegativeButton("Non ancora",null)
+        .setPositiveButton("Confermo",(d,w)->{
+          try {
+              int marked=0;
+              for(int i=0;i<archive.length();i++){
+                  JSONObject obj=archive.getJSONObject(i);
+                  if(pendingShareIds.contains(obj.optString("id"))){obj.put("exported",true);marked++;}
+              }
+              persist();pendingShareIds.clear();confirmShare.setVisibility(View.GONE);
+              setStatus(marked+" contatti segnati come esportati. Restano consultabili nell'archivio.");
+          }catch(Exception ex){setStatus("Errore conferma: "+ex.getMessage());}
+        }).show();
   }
 }
