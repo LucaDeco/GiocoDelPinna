@@ -1,0 +1,146 @@
+<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>L'Arancia del Pinna</title><style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:sans-serif;background:#1d2440;color:#fff}
+#app{max-width:520px;margin:0 auto;padding:12px}
+h1{font-size:22px;text-align:center;margin:8px 0;color:#ffb02e}
+#panel{background:#fff;border-radius:14px;overflow:hidden}
+#panel svg{display:block;width:100%;height:auto}
+#text{background:#fff;color:#222;padding:14px;font-size:18px;line-height:1.45;border-radius:0 0 14px 14px;min-height:110px}
+#choices{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+button{font-size:18px;padding:16px;border:0;border-radius:12px;background:#ff7b00;color:#fff;font-weight:bold;cursor:pointer}
+button:active{background:#d96800}
+button.alt{background:#3a6ea5}
+#foot{text-align:center;color:#9fb0d8;font-size:13px;margin-top:14px}
+#snd{position:fixed;top:10px;right:10px;z-index:9;width:52px;height:52px;border-radius:50%;font-size:24px;padding:0;background:#3a6ea5;box-shadow:0 2px 8px #0006}
+</style></head><body><button id="snd" title="Voce narrante on/off">🔊</button><div id="app">
+<h1>🍊 L'Arancia del Pinna 🛵</h1>
+<div id="panel"><div id="art"></div><div id="text"></div></div>
+<div id="choices"></div>
+<div id="foot">Una storia (quasi) vera · Scuola superiore, anni d'oro</div>
+</div><script>
+// --- Personaggi in SVG ---
+function pinna(x,y,s){return `<g transform="translate(${x},${y}) scale(${s})">
+<circle cx="0" cy="-38" r="16" fill="#f2c79b"/>
+<circle cx="-12" cy="-50" r="7" fill="#3a2410"/><circle cx="0" cy="-55" r="8" fill="#3a2410"/><circle cx="12" cy="-50" r="7" fill="#3a2410"/>
+<circle cx="16" cy="-34" r="3" fill="#111"/>
+<rect x="-11" y="-22" width="22" height="34" rx="6" fill="#2e7d32"/>
+<rect x="-11" y="12" width="9" height="24" fill="#24406e"/><rect x="2" y="12" width="9" height="24" fill="#24406e"/></g>`}
+function ragazza(x,y,s){return `<g transform="translate(${x},${y}) scale(${s})">
+<circle cx="0" cy="-38" r="16" fill="#f7d2a8"/>
+<path d="M-16,-40 a16,16 0 0 1 32,0 l0,20 -8,0 0,-14 -16,0 0,14 -8,0 z" fill="#7a3b12"/>
+<rect x="-11" y="-22" width="22" height="34" rx="6" fill="#c2185b"/>
+<rect x="-11" y="12" width="9" height="24" fill="#4a2b6e"/><rect x="2" y="12" width="9" height="24" fill="#4a2b6e"/></g>`}
+function prof(x,y,s,col){return `<g transform="translate(${x},${y}) scale(${s})">
+<circle cx="0" cy="-40" r="15" fill="#eec39a"/>
+<path d="M-15,-46 a15,12 0 0 1 30,0 z" fill="#888"/>
+<rect x="-12" y="-25" width="24" height="38" rx="5" fill="${col}"/>
+<rect x="-12" y="13" width="10" height="24" fill="#333"/><rect x="2" y="13" width="10" height="24" fill="#333"/></g>`}
+// --- Scene grafiche ---
+const ART={
+moto:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#aee2ff"/><rect y="150" width="360" height="50" fill="#8a8f98"/>
+<circle cx="320" cy="30" r="18" fill="#ffd93b"/>
+<g transform="translate(0,18)"><ellipse cx="110" cy="140" rx="70" ry="10" fill="#0002"/>
+<path d="M40,138 q10,-45 55,-48 l45,0 q25,3 30,25 l6,23 z" fill="#151515"/>
+<circle cx="55" cy="140" r="17" fill="#222"/><circle cx="55" cy="140" r="7" fill="#bbb"/>
+<circle cx="168" cy="140" r="17" fill="#222"/><circle cx="168" cy="140" r="7" fill="#bbb"/>
+<rect x="128" y="62" width="7" height="34" rx="3" fill="#151515"/><path d="M132,62 q22,-6 26,8" stroke="#151515" stroke-width="6" fill="none"/>
+<rect x="70" y="82" width="52" height="10" rx="5" fill="#000"/></g>
+<g transform="translate(118,86) scale(0.92)">${pinna(0,0,1)}</g>
+<g transform="translate(74,90) scale(0.92)">${ragazza(0,0,1)}</g>
+<text x="180" y="192" text-anchor="middle" font-size="13" fill="#fff" font-weight="bold">Vrooom! Direzione scuola…</text></svg>`,
+ingresso:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#aee2ff"/><rect y="160" width="360" height="40" fill="#9aa0a8"/>
+<rect x="90" y="35" width="180" height="125" fill="#d9b382"/><rect x="90" y="35" width="180" height="16" fill="#b98d54"/>
+<rect x="160" y="105" width="40" height="55" fill="#5d4037"/><rect x="105" y="62" width="34" height="28" fill="#bfe8ff"/><rect x="221" y="62" width="34" height="28" fill="#bfe8ff"/>
+<text x="180" y="47" text-anchor="middle" font-size="12" font-weight="bold" fill="#fff">ISTITUTO SUPERIORE</text>
+<g transform="translate(120,128)">${pinna(0,0,1)}</g><g transform="translate(215,128)">${ragazza(0,0,1)}</g>
+<text x="215" y="105" text-anchor="middle" font-size="12">💬 "Io vado al liceo, ciao!"</text></svg>`,
+corridoio:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#f3e5c3"/><rect y="150" width="360" height="50" fill="#b08968"/>
+<rect x="30" y="50" width="55" height="100" fill="#7fb3d5"/><rect x="275" y="50" width="55" height="100" fill="#7fb3d5"/><rect x="150" y="45" width="60" height="105" fill="#a1887f"/>
+<text x="180" y="38" text-anchor="middle" font-size="13" font-weight="bold" fill="#6d4c41">CORRIDOIO · ORA DI LEZIONE</text>
+<g transform="translate(120,140)">${pinna(0,0,1)}</g><g transform="translate(235,140) scale(0.95)">${prof(0,0,1,'#795548')}</g>
+<circle cx="152" cy="98" r="11" fill="#ff8c1a"/><path d="M152,87 q4,-6 10,-5" stroke="#2e7d32" stroke-width="3" fill="none"/>
+<text x="120" y="72" text-anchor="middle" font-size="12">🍊 "Ho un piano geniale…"</text></svg>`,
+classe:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#eef6e9"/><rect x="18" y="18" width="150" height="80" fill="#2e5e4e"/><text x="93" y="62" text-anchor="middle" font-size="12" fill="#fff">SILENZIO… O QUASI</text>
+<rect x="230" y="118" width="110" height="16" fill="#8d6e63"/><rect x="240" y="134" width="10" height="30" fill="#6d4c41"/><rect x="320" y="134" width="10" height="30" fill="#6d4c41"/>
+<g transform="translate(285,112)">${prof(0,0,1,'#37474f')}</g>
+<g transform="translate(60,150) scale(0.9)">${prof(0,0,1,'#8e24aa')}</g>
+<rect x="20" y="118" width="70" height="12" fill="#bcaaa4"/><rect x="120" y="128" width="70" height="12" fill="#bcaaa4"/><rect x="230" y="150" width="0" height="0" fill="none"/>
+<text x="60" y="86" text-anchor="middle" font-size="11">prof di sostegno</text><text x="60" y="98" text-anchor="middle" font-size="11">(di spalle, in fondo)</text>
+<text x="285" y="52" text-anchor="middle" font-size="11">IL VERO PROF</text><text x="285" y="64" text-anchor="middle" font-size="11">è alla cattedra!</text>
+<circle cx="180" cy="160" r="12" fill="#ff8c1a"/><path d="M180,148 q4,-6 10,-5" stroke="#2e7d32" stroke-width="3" fill="none"/></svg>`,
+lancio:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#eef6e9"/><rect x="18" y="18" width="150" height="80" fill="#2e5e4e"/>
+<rect x="230" y="118" width="110" height="16" fill="#8d6e63"/>
+<g transform="translate(285,112)">${prof(0,0,1,'#37474f')}</g>
+<g transform="translate(60,150) scale(0.9)">${prof(0,0,1,'#8e24aa')}</g>
+<path d="M30,60 Q180,-30 300,95" stroke="#ff8c1a" stroke-width="3" stroke-dasharray="7 6" fill="none"/>
+<circle cx="298" cy="98" r="12" fill="#ff8c1a"/>
+<text x="180" y="180" text-anchor="middle" font-size="15" font-weight="bold" fill="#c62828">"EHI! CHI È STATO?!" 😠</text>
+<text x="285" y="52" text-anchor="middle" font-size="12" font-weight="bold" fill="#c62828">IL PROF SI ALZA!</text></svg>`,
+fuga:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#f3e5c3"/><rect y="150" width="360" height="50" fill="#b08968"/>
+<rect x="20" y="40" width="46" height="110" fill="#7fb3d5"/><rect x="150" y="40" width="46" height="110" fill="#7fb3d5"/><rect x="290" y="40" width="46" height="110" fill="#7fb3d5"/>
+<g transform="translate(110,138)">${pinna(0,0,1)}</g>
+<g transform="translate(255,138) scale(1.05)">${prof(0,0,1,'#37474f')}</g>
+<text x="110" y="66" text-anchor="middle" font-size="13" font-weight="bold">🏃 CORRI, PINNA!</text>
+<text x="255" y="60" text-anchor="middle" font-size="12" font-weight="bold" fill="#c62828">"FERMO LÌ!"</text></svg>`,
+bagni:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#dff3f7"/>
+<rect x="30" y="30" width="80" height="140" fill="#90caf9"/><rect x="130" y="30" width="80" height="140" fill="#90caf9"/><rect x="230" y="30" width="80" height="140" fill="#90caf9"/>
+<text x="170" y="22" text-anchor="middle" font-size="13" font-weight="bold" fill="#1565c0">BAGNI · NASCONDIGLIO (QUASI) PERFETTO</text>
+<g transform="translate(170,140) scale(0.9)">${prof(0,0,1,'#795548')}</g>
+<g transform="translate(305,140) scale(1.02)">${prof(0,0,1,'#37474f')}</g>
+<text x="70" y="105" text-anchor="middle" font-size="20">👀</text>
+<text x="305" y="66" text-anchor="middle" font-size="12" font-weight="bold" fill="#c62828">"TROVATI!"</text></svg>`,
+sospeso:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#ffe9c9"/>
+<rect x="105" y="30" width="150" height="105" fill="#fff" stroke="#999" stroke-width="2"/>
+<text x="180" y="58" text-anchor="middle" font-size="13" font-weight="bold" fill="#c62828">PROVVEDIMENTO</text>
+<text x="180" y="82" text-anchor="middle" font-size="12">Lo studente G. Renso</text>
+<text x="180" y="102" text-anchor="middle" font-size="15" font-weight="bold">è SOSPESO ⛔</text>
+<text x="180" y="122" text-anchor="middle" font-size="11">Motivo: lancio d'arancia 🍊</text>
+<g transform="translate(60,150) scale(0.85)">${pinna(0,0,1)}</g>
+<text x="255" y="168" text-anchor="middle" font-size="12">"Ne è valsa la pena." 😅</text></svg>`,
+leggenda:`<svg viewBox="0 0 360 200"><rect width="360" height="200" fill="#fff3c4"/><circle cx="180" cy="88" r="52" fill="#ffd93b"/>
+<text x="180" y="100" text-anchor="middle" font-size="38">🏆</text>
+<g transform="translate(70,150)">${pinna(0,0,1)}</g><g transform="translate(290,150)">${ragazza(0,0,1)}</g>
+<text x="180" y="168" text-anchor="middle" font-size="14" font-weight="bold" fill="#b8860b">LA LEGGENDA DELL'ARANCIA 🍊</text>
+<text x="180" y="186" text-anchor="middle" font-size="11">Raccontata ancora oggi nei corridoi…</text></svg>`
+};
+// --- Storia ---
+const S={
+inizio:{art:'moto',t:`<b>Mattina, davanti a scuola.</b> Giovanni Renso, detto <b>il Pinna</b> — capelli ricci, orecchino nero, zero tatuaggi — arriva rombando sul suo <b>motorino nero</b>. Dietro di lui, aggrappata forte, c'è la sua fidanzata <b>Gloria, detta Gloriame</b>.`,c:[["Scendi dal motorino e saluta Gloriame",'saluto']]},
+saluto:{art:'ingresso',t:`Pinna parcheggia (più o meno dritto) e saluta Gloriame davanti all'ingresso. Lei però non entra con lui: <b>va in un altro istituto, il liceo</b>, dall'altra parte. "Mi raccomando, non combinare guai oggi!" — "Io? Mai."`,c:[["Entra a scuola (con un sorrisetto sospetto)",'corridoio']]},
+corridoio:{art:'corridoio',t:`Nel corridoio Pinna raggiunge il suo amico e complice. Dallo zaino spunta una cosa tonda e arancione. <b>"Oggi lancio un'arancia in una classe. Sarà LEGGENDARIO."</b> L'amico ride. Ride troppo.`,c:[["Vai verso la classe bersaglio…",'classe'],["Prima controlla bene chi c'è dentro",'classe2']]},
+classe2:{art:'classe',t:`Pinna sbircia dalla porta: in fondo alla classe c'è un professore <b>girato di spalle</b>. "È lui, è girato! Non mi vede!" Quello che Pinna NON nota: l'uomo in fondo è il <b>professore di sostegno</b> di un alunno… e il <b>vero professore è seduto alla cattedra</b>, dritto davanti a lui.`,c:[["Ormai l'arancia è in mano: LANCIA!",'lancio']]},
+classe:{art:'classe',t:`Pinna entra deciso e guarda in fondo alla classe: c'è un professore <b>girato di spalle</b>. "Perfetto, è girato, non mi vede!" Peccato che quello sia il <b>professore di sostegno</b>… e che il <b>vero professore sia alla cattedra</b>, proprio davanti a lui.`,c:[["Lancia l'arancia verso il fondo!",'lancio'],["Aspetta… qualcosa non torna. Lancia lo stesso!",'lancio']]},
+lancio:{art:'lancio',t:`<b>FWOOSH!</b> 🍊 L'arancia vola in una parabola perfetta e atterra in fondo alla classe. Il prof di sostegno si gira, confuso. E dalla cattedra… <b>IL VERO PROFESSORE SI ALZA IN PIEDI, FURIOSO.</b> "EHI! CHI È STATO?!" Pinna capisce tutto. Troppo tardi.`,c:[["SCAPPA! Via nei corridoi!",'fuga1']]},
+fuga1:{art:'fuga',t:`Parte l'<b>inseguimento del secolo</b>: Pinna corre nei corridoi, il prof gli è alle calcagna e non molla. Il suo amico, nel panico, ha già scelto la sua strategia: <b>si è infilato nei bagni a nascondersi</b>. Pinna arriva a un bivio…`,c:[["🏃 Continua a correre: semina il prof!",'fuga2'],["🚪 Fai come l'amico: nasconditi nei bagni!",'bagni'],["🪜 Taglia per le scale, verso l'intervallo",'fuga3']]},
+bagni:{art:'bagni',t:`Pinna si chiude in un bagno. Silenzio. Sollievo. Poi… <b>TOC TOC.</b> Fuori c'è il prof. E nell'altro bagno trovano anche <b>l'amico</b>, nascosto con le ginocchia al petto. "Fuori tutti e due." Il nascondiglio perfetto è durato 40 secondi.`,c:[["Esci a testa… bassa. Molto bassa.",'finale1']]},
+fuga2:{art:'fuga',t:`Pinna corre come il vento, ma il prof è sorprendentemente veloce per uno che segna i compiti. Davanti a lui: da una parte i <b>bagni</b>, dall'altra una <b>porta laterale</b> che dà sul cortile, socchiusa…`,c:[["🚪 Nei bagni, presto!",'bagni'],["🚪 Porta laterale: ultimo sprint!",'finale2']]},
+fuga3:{art:'fuga',t:`Pinna scende le scale a due a due e si tuffa nella folla dell'<b>intervallo</b>: centinaia di studenti, zaini, panini. Il prof si ferma in cima alle scale, guarda la marea di ragazzi… e non lo trova più. Pinna è <b>svanito nella folla</b>.`,c:[["Continua a fare l'innocente col panino in mano…",'finale2']]},
+finale1:{art:'sospeso',fine:1,t:`<b>FINALE 1 — LA STORIA VERA.</b> Pinna viene preso. E anche il suo amico, scovato nei bagni. Risultato: <b>SOSPENSIONE per entrambi</b>. ⛔ Ma diciamolo: a scuola, ancora oggi, quando qualcuno dice "arancia", tutti sanno di chi si parla.`,c:[["🔄 Rigioca",'inizio']]},
+finale2:{art:'leggenda',fine:1,t:`<b>FINALE 2 — LA LEGGENDA.</b> Pinna ce la fa: il prof perde le sue tracce e lui si dilegua. (Il suo amico nei bagni, purtroppo, viene trovato lo stesso. Ognuno ha il suo destino.) Da quel giorno Pinna diventa <b>una leggenda della scuola</b>: l'uomo che lanciò l'arancia e la fece franca. 🏆`,c:[["🔄 Rigioca",'inizio']]}
+};
+let sndOn=true;
+function narrate(html){if(!sndOn)return;
+const tmp=document.createElement('div');tmp.innerHTML=html;
+const txt=(tmp.textContent||'').replace(/\s+/g,' ').trim();if(!txt)return;
+if(window.AndroidTTS){AndroidTTS.speak(txt);return;}
+if('speechSynthesis' in window){speechSynthesis.cancel();
+const u=new SpeechSynthesisUtterance(txt);u.lang='it-IT';u.rate=1;
+const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith('it'));
+if(v)u.voice=v;speechSynthesis.speak(u);}}
+function stopVoice(){if(window.AndroidTTS)AndroidTTS.stop();
+if('speechSynthesis' in window)speechSynthesis.cancel();}
+document.getElementById('snd').onclick=function(){sndOn=!sndOn;
+this.textContent=sndOn?'🔊':'🔇';if(!sndOn)stopVoice();};
+function go(id){const s=S[id];document.getElementById('art').innerHTML=ART[s.art];
+document.getElementById('text').innerHTML=s.t;narrate(s.t);
+const ch=document.getElementById('choices');ch.innerHTML='';
+s.c.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c[0];
+if(i>0)b.className='alt';b.onclick=()=>go(c[1]);ch.appendChild(b);});
+window.scrollTo(0,0);}
+document.getElementById('art').innerHTML=ART.moto;
+document.getElementById('text').innerHTML='<b>Pronto?</b> Tocca Inizia: la voce narrante parte da qui (su iPhone serve un tocco per farla partire).';
+const _ch=document.getElementById('choices');const _b=document.createElement('button');
+_b.textContent='▶️ Inizia a giocare';_b.onclick=()=>go('inizio');_ch.appendChild(_b);
+</script></body></html>
